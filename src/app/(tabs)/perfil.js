@@ -128,6 +128,7 @@ export default function PerfilScreen() {
               value={form.firstName}
               onChangeText={setField('firstName')}
               error={errors.firstName}
+              placeholder="Tu nombre"
               autoCapitalize="words"
               autoComplete="given-name"
               returnKeyType="next"
@@ -138,6 +139,7 @@ export default function PerfilScreen() {
               value={form.lastName}
               onChangeText={setField('lastName')}
               error={errors.lastName}
+              placeholder="Tu apellido"
               autoCapitalize="words"
               autoComplete="family-name"
               returnKeyType="next"
@@ -159,6 +161,7 @@ export default function PerfilScreen() {
               value={form.phoneNumber}
               onChangeText={setField('phoneNumber')}
               error={errors.phoneNumber}
+              placeholder="Ej: 3511234567"
               keyboardType="phone-pad"
               autoComplete="tel"
               editable={editable}
@@ -170,6 +173,7 @@ export default function PerfilScreen() {
               label="Obra social"
               value={form.healthInsurance}
               onChangeText={setField('healthInsurance')}
+              placeholder="Ej: OSDE"
               autoCapitalize="words"
               editable={editable}
             />
@@ -177,6 +181,7 @@ export default function PerfilScreen() {
               label="Número de afiliado"
               value={form.insuranceNumber}
               onChangeText={setField('insuranceNumber')}
+              placeholder="Número de afiliado"
               autoCapitalize="none"
               editable={editable}
             />

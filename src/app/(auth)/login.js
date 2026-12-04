@@ -73,6 +73,7 @@ export default function LoginScreen() {
                 label="Clave"
                 value={password}
                 onChangeText={clearError(setPassword)}
+                placeholder="Tu clave"
                 secureTextEntry
                 autoCapitalize="none"
                 autoCorrect={false}
