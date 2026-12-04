@@ -1,10 +1,12 @@
-import { StyleSheet, Text } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 import PressableScale from '../PressableScale/PressableScale'
 import { colors, fonts } from '@/theme'
 
 // variant: 'primary' (relleno acento) | 'secondary' (borde neutro) | 'destructive' (borde y texto acento)
 // Al tocar se achica levemente (PressableScale) y baja un poco la opacidad.
-export default function Button({ label, onPress, variant = 'primary', disabled = false, style }) {
+// icon (opcional): función (color) => elemento, se dibuja a la izquierda de la etiqueta con su color.
+export default function Button({ label, onPress, variant = 'primary', disabled = false, icon, style }) {
+  const labelStyle = [styles.label, styles[`${variant}Label`]]
   return (
     <PressableScale
       accessibilityRole="button"
@@ -19,7 +21,14 @@ export default function Button({ label, onPress, variant = 'primary', disabled =
         style,
       ]}
     >
-      <Text style={[styles.label, styles[`${variant}Label`]]} numberOfLines={2}>{label}</Text>
+      {icon ? (
+        <View style={styles.row}>
+          {icon(StyleSheet.flatten(labelStyle).color)}
+          <Text style={labelStyle} numberOfLines={2}>{label}</Text>
+        </View>
+      ) : (
+        <Text style={labelStyle} numberOfLines={2}>{label}</Text>
+      )}
     </PressableScale>
   )
 }
@@ -46,6 +55,11 @@ const styles = StyleSheet.create({
   destructive: {
     backgroundColor: colors.accentSoft,
     borderColor: colors.accentBorder,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   pressed: {
     opacity: 0.8,

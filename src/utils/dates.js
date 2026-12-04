@@ -62,9 +62,3 @@ export function toDateTime(date, time = '00:00') {
   const [h, m] = time.split(':').map(Number)
   return new Date(day.getFullYear(), day.getMonth(), day.getDate(), h, m)
 }
-
-/** Fecha relativa a hoy, en formato "yyyy-MM-dd". Solo para los mocks. */
-export function daysFromToday(offset, now = new Date()) {
-  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
-  return toDateKey(d)
-}

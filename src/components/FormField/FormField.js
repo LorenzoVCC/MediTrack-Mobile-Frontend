@@ -16,6 +16,8 @@ export default function FormField({
   error,
   hint,
   style,
+  onFocus,
+  onBlur,
   ...inputProps
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -51,8 +53,14 @@ export default function FormField({
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={colors.textMuted}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={(e) => {
+            setFocused(true)
+            onFocus?.(e)
+          }}
+          onBlur={(e) => {
+            setFocused(false)
+            onBlur?.(e)
+          }}
           style={[styles.box, styles.input, (focused || error) && styles.inputHighlight]}
           {...inputProps}
         />

@@ -22,10 +22,6 @@ export const TAB_SLIDE = { duration: 200, easing: Easing.out(Easing.cubic) }
 // A qué distancia de la píldora (en anchos de pestaña) el contenido termina de pasar de blanco a gris
 const COLOR_FADE_DISTANCE = 0.6
 
-// TEMPORAL: imprime en la terminal de Metro cuántos ms pasan entre el toque y el inicio
-// de la animación del contenido. Poner en false (o borrar el bloque marcado) cuando ya no haga falta.
-const MEDIR_DEMORA = true
-
 // Menú inferior propio (prop tabBar de expo-router/js-tabs).
 //
 // Cómo funciona un toque en una pestaña (todo en onPressIn, al apoyar el dedo):
@@ -59,8 +55,6 @@ export default function TabBar({ state, descriptors, emitter, navigateToTab, ins
   // dependencias) y aun así usar siempre los datos actuales.
   const latest = useRef(null)
   latest.current = { routes, focusedKey, activeIndex, tabWidth, emitter, navigateToTab }
-  // TEMPORAL: momento del último toque, para la medición de MEDIR_DEMORA
-  const touchTime = useRef(null)
 
   const moveTo = useCallback((index, width = latest.current.tabWidth) => {
     if (index < 0 || !width || pillIndex.current === index) return
@@ -76,7 +70,6 @@ export default function TabBar({ state, descriptors, emitter, navigateToTab, ins
   const handleSelect = useCallback((index) => {
     const { routes, focusedKey, activeIndex, emitter, navigateToTab } = latest.current
     const route = routes[index]
-    if (MEDIR_DEMORA && route.key !== focusedKey) touchTime.current = performance.now() // TEMPORAL
     moveTo(index)
     const event = emitter.emit({ type: 'tabPress', target: route.key, canPreventDefault: true })
     if (event.defaultPrevented) moveTo(activeIndex)
@@ -101,24 +94,6 @@ export default function TabBar({ state, descriptors, emitter, navigateToTab, ins
   useEffect(() => {
     moveTo(activeIndex)
   }, [activeIndex, tabWidth, moveTo])
-
-  // --- TEMPORAL: medición de la demora (ver MEDIR_DEMORA) ---
-  const routeKeys = routes.map(route => route.key).join(',')
-  useEffect(() => {
-    if (!MEDIR_DEMORA) return
-    const unsubscribes = latest.current.routes.map(route =>
-      descriptors[route.key].navigation.addListener('transitionStart', () => {
-        if (touchTime.current === null) return
-        const ms = Math.round(performance.now() - touchTime.current)
-        console.log(`[demora pestaña] ${route.name}: ${ms} ms entre el toque y el inicio de la animación del contenido`)
-        touchTime.current = null
-      }),
-    )
-    return () => unsubscribes.forEach(unsubscribe => unsubscribe())
-    // Solo se vuelve a suscribir si cambian las pestañas, no en cada render
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeKeys])
-  // --- fin TEMPORAL ---
 
   const pillStyle = useAnimatedStyle(() => ({ transform: [{ translateX: pillX.value }] }))
 

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { ScrollView, StyleSheet, Text, View } from 'react-native'
+import { useEffect, useMemo, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { router, useLocalSearchParams } from 'expo-router'
 import Screen from '@/components/Screen/Screen'
 import ScreenTitle from '@/components/ScreenTitle/ScreenTitle'
@@ -9,17 +9,29 @@ import StatusBadge from '@/components/StatusBadge/StatusBadge'
 import BottomBar from '@/components/BottomBar/BottomBar'
 import Button from '@/components/Button/Button'
 import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
-import { MOCK_DOCTORS } from '@/mocks/doctors'
-import { MOCK_APPOINTMENTS } from '@/mocks/appointments'
-import { getMockAvailableSlots } from '@/mocks/availableSlots'
+import Spinner from '@/components/Spinner/Spinner'
+import CenteredSpinner from '@/components/CenteredSpinner/CenteredSpinner'
+import ErrorState from '@/components/ErrorState/ErrorState'
+import { useToast } from '@/components/Toast/Toast'
+import useApiData, { invalidateApiData } from '@/hooks/useApiData'
+import {
+  bookAppointment,
+  cancelMyAppointment,
+  getAvailableSlots,
+  getMyAppointments,
+  getMyDoctors,
+  getSlotRange,
+} from '@/services/patientPortalService'
 import { formatLongDate } from '@/utils/dates'
 import { POR_CONFIRMAR, doctorFullName, getDisplayStatus, isUpcoming } from '@/utils/appointments'
 import { colors, fonts } from '@/theme'
 
+const EMPTY = []
+const SLOT_TAKEN_MESSAGE = 'Ese horario ya no está disponible'
+
 const doctorOption = (doctor) => ({
   value: String(doctor.id),
   label: doctorFullName(doctor),
-  sublabel: doctor.specialty || undefined,
 })
 
 const goToList = () => (router.canGoBack() ? router.back() : router.replace('/turnos'))
@@ -27,6 +39,7 @@ const goToList = () => (router.canGoBack() ? router.back() : router.replace('/tu
 // Detalle de turno. Un solo componente para los dos modos (parámetro "modo"):
 //   crear: viene de "Reservar Turno". Se elige doctor -> fecha -> hora.
 //   ver:   viene de tocar una tarjeta. Todo deshabilitado; se puede cancelar si es próximo.
+// Al volver, la lista se refresca sola (useRefreshOnFocus).
 export default function TurnoDetalleScreen() {
   const { modo, id } = useLocalSearchParams()
 
@@ -46,24 +59,54 @@ function StatusField({ status }) {
   )
 }
 
+// Barra inferior mientras se envía: solo el Spinner
+function SendingBar() {
+  return (
+    <View style={styles.sending}>
+      <Spinner size={56} />
+    </View>
+  )
+}
+
 function CrearTurno() {
-  // Etapa 1: datos de relleno. Después: getMyDoctors() y getAvailableSlots().
-  const doctors = MOCK_DOCTORS
-  // Como la web: con un solo doctor, queda elegido de entrada
-  const [doctorId, setDoctorId] = useState(doctors.length === 1 ? String(doctors[0].id) : null)
+  const showToast = useToast()
+  const doctorsQuery = useApiData(getMyDoctors)
+  const doctors = doctorsQuery.data ?? EMPTY
+  const [doctorId, setDoctorId] = useState(null)
   const [date, setDate] = useState(null)
   const [time, setTime] = useState(null)
   const [confirmVisible, setConfirmVisible] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
-  const slots = useMemo(() => (doctorId ? getMockAvailableSlots(Number(doctorId)) : []), [doctorId])
+  // Como la web: con un solo doctor, queda elegido de entrada
+  useEffect(() => {
+    if (doctors.length === 1) setDoctorId(prev => prev ?? String(doctors[0].id))
+  }, [doctors])
+
+  // Horarios libres del doctor elegido, de mañana a +30 días
+  const slotsQuery = useApiData(() => {
+    if (!doctorId) return Promise.resolve(EMPTY)
+    const { from, to } = getSlotRange()
+    return getAvailableSlots(doctorId, from, to)
+  }, [doctorId])
+  const slotsLoading = Boolean(doctorId) && slotsQuery.initialLoading
+  const slots = !doctorId || slotsLoading || slotsQuery.error ? EMPTY : slotsQuery.data ?? EMPTY
+
   const dateOptions = useMemo(
-    () => [...new Set(slots.map(s => s.date))].map(d => ({ value: d, label: formatLongDate(d) })),
+    () => [...new Set(slots.map(s => s.date))].sort().map(d => ({ value: d, label: formatLongDate(d) })),
     [slots],
   )
   const timeOptions = useMemo(
-    () => slots.filter(s => s.date === date).map(s => ({ value: s.startTime, label: `${s.startTime} hs` })),
+    () =>
+      slots
+        .filter(s => s.date === date)
+        .sort((a, b) => a.startTime.localeCompare(b.startTime))
+        .map(s => ({ value: s.startTime, label: `${s.startTime} hs` })),
     [slots, date],
   )
+
+  const canSave = Boolean(doctorId && date && time) && !submitting
+  const noSlots = Boolean(doctorId) && !slotsLoading && !slotsQuery.error && dateOptions.length === 0
 
   // Cambiar el doctor descarta fecha y hora; cambiar la fecha descarta la hora
   const handleDoctorChange = (value) => {
@@ -76,8 +119,37 @@ function CrearTurno() {
     setTime(null)
   }
 
-  const canSave = Boolean(doctorId && date && time)
-  const noSlots = Boolean(doctorId) && dateOptions.length === 0
+  const handleSave = async () => {
+    if (!canSave) return
+    setSubmitting(true)
+    try {
+      await bookAppointment({ doctorId, date, startTime: time })
+      // La lista de turnos refresca al volver aunque la haya pedido hace poco
+      invalidateApiData()
+      showToast('Turno reservado')
+      goToList()
+    } catch (e) {
+      setSubmitting(false)
+      if (e?.status === 409) {
+        // Alguien lo reservó antes: se recargan los horarios y se vuelve a elegir fecha y hora
+        showToast(SLOT_TAKEN_MESSAGE, { type: 'error' })
+        setDate(null)
+        setTime(null)
+        slotsQuery.retry()
+      } else {
+        showToast(e?.message || 'No se pudo reservar el turno', { type: 'error' })
+      }
+    }
+  }
+
+  if (doctorsQuery.initialLoading) return <CenteredSpinner />
+  if (doctorsQuery.error) return <ErrorState message={doctorsQuery.error.message} onRetry={doctorsQuery.retry} />
+
+  let datePlaceholder = 'Seleccionar fecha'
+  if (!doctorId) datePlaceholder = 'Primero elegí un doctor'
+  else if (slotsLoading) datePlaceholder = 'Buscando horarios…'
+  else if (slotsQuery.error) datePlaceholder = 'No se pudieron cargar los horarios'
+  else if (noSlots) datePlaceholder = 'Sin fechas disponibles'
 
   return (
     <>
@@ -91,32 +163,41 @@ function CrearTurno() {
             onChange={handleDoctorChange}
             placeholder={doctors.length ? 'Seleccionar doctor' : 'Sin doctores'}
             staticIfSingle
+            disabled={submitting}
           />
           <Dropdown
             label="Fecha"
             options={dateOptions}
             value={date}
             onChange={handleDateChange}
-            placeholder={!doctorId ? 'Primero elegí un doctor' : noSlots ? 'Sin fechas disponibles' : 'Seleccionar fecha'}
-            disabled={!doctorId || noSlots}
+            placeholder={datePlaceholder}
+            disabled={!doctorId || slotsLoading || noSlots || Boolean(slotsQuery.error) || submitting}
           />
+          {slotsQuery.error && doctorId ? (
+            <Pressable accessibilityRole="button" onPress={slotsQuery.retry} hitSlop={8} style={styles.retry}>
+              <Text style={styles.retryText}>Reintentar</Text>
+            </Pressable>
+          ) : null}
           <Dropdown
             label="Hora"
             options={timeOptions}
             value={time}
             onChange={setTime}
             placeholder={date ? 'Seleccionar hora' : 'Primero elegí una fecha'}
-            disabled={!date}
+            disabled={!date || submitting}
           />
           <StatusField status={POR_CONFIRMAR} />
         </InfoBlock>
       </ScrollView>
 
-      <BottomBar>
-        <Button label="Cancelar" variant="secondary" onPress={() => setConfirmVisible(true)} />
-        {/* Etapa 1: todavía no reserva; solo vuelve a la lista */}
-        <Button label="Guardar" disabled={!canSave} onPress={goToList} />
-      </BottomBar>
+      {submitting ? (
+        <SendingBar />
+      ) : (
+        <BottomBar>
+          <Button label="Cancelar" variant="secondary" onPress={() => setConfirmVisible(true)} />
+          <Button label="Guardar" disabled={!canSave} onPress={handleSave} />
+        </BottomBar>
+      )}
 
       <ConfirmDialog
         visible={confirmVisible}
@@ -135,8 +216,30 @@ function CrearTurno() {
 }
 
 function VerTurno({ id }) {
-  const appointment = MOCK_APPOINTMENTS.find(a => String(a.id) === String(id))
+  const showToast = useToast()
+  const { data, error, initialLoading, retry, reload } = useApiData(getMyAppointments)
   const [confirmVisible, setConfirmVisible] = useState(false)
+  const [cancelling, setCancelling] = useState(false)
+  const appointment = data?.find(a => String(a.id) === String(id))
+
+  const handleCancel = async () => {
+    setConfirmVisible(false)
+    setCancelling(true)
+    try {
+      await cancelMyAppointment(id)
+      invalidateApiData()
+      showToast('Turno cancelado')
+      goToList()
+    } catch (e) {
+      setCancelling(false)
+      // 409: el turno ya no se puede cancelar (se recarga para mostrar su estado real)
+      showToast(e?.message || 'No se pudo cancelar el turno', { type: 'error' })
+      reload()
+    }
+  }
+
+  if (initialLoading) return <CenteredSpinner />
+  if (error) return <ErrorState message={error.message} onRetry={retry} />
 
   if (!appointment) {
     return (
@@ -144,6 +247,7 @@ function VerTurno({ id }) {
         <View style={styles.content}>
           <Text style={styles.empty}>No encontramos este turno.</Text>
         </View>
+        <View style={styles.flex} />
         <BottomBar>
           <Button label="Volver" variant="secondary" onPress={goToList} />
         </BottomBar>
@@ -181,21 +285,21 @@ function VerTurno({ id }) {
         </InfoBlock>
       </ScrollView>
 
-      <BottomBar>
-        {canCancel && <Button label="Cancelar turno" variant="destructive" onPress={() => setConfirmVisible(true)} />}
-        <Button label="Volver" variant={canCancel ? 'primary' : 'secondary'} onPress={goToList} />
-      </BottomBar>
+      {cancelling ? (
+        <SendingBar />
+      ) : (
+        <BottomBar>
+          {canCancel && <Button label="Cancelar turno" variant="destructive" onPress={() => setConfirmVisible(true)} />}
+          <Button label="Volver" variant={canCancel ? 'primary' : 'secondary'} onPress={goToList} />
+        </BottomBar>
+      )}
 
       <ConfirmDialog
         visible={confirmVisible}
         title="¿Desea cancelar el turno?"
         message="El horario quedará libre"
         leftLabel="Cancelar turno"
-        onLeft={() => {
-          // Etapa 1: todavía no cancela; solo vuelve a la lista
-          setConfirmVisible(false)
-          goToList()
-        }}
+        onLeft={handleCancel}
         rightLabel="Conservar turno"
         onRight={() => setConfirmVisible(false)}
       />
@@ -204,6 +308,9 @@ function VerTurno({ id }) {
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
   content: {
     padding: 16,
     gap: 16,
@@ -215,6 +322,23 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     fontSize: 13,
     color: colors.textSecondary,
+  },
+  retry: {
+    alignSelf: 'flex-start',
+    marginTop: -6,
+  },
+  retryText: {
+    fontFamily: fonts.semibold,
+    fontSize: 13,
+    color: colors.accent,
+  },
+  sending: {
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   empty: {
     fontFamily: fonts.regular,

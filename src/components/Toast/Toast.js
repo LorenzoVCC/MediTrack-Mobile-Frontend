@@ -9,16 +9,19 @@ const SLIDE_DISTANCE = 16
 
 // Aviso breve. Vive en la raíz (ToastProvider) para que siga visible al cambiar de pestaña.
 // Uso: const showToast = useToast(); showToast('Datos guardados')
+// Error (fondo rojo): showToast('Ese horario ya no está disponible', { type: 'error' })
 const ToastContext = createContext(() => {})
 
 export const useToast = () => useContext(ToastContext)
 
 export function ToastProvider({ children }) {
   const [message, setMessage] = useState(null)
+  const [type, setType] = useState('success')
   const [id, setId] = useState(0)
 
-  const showToast = useCallback((text) => {
+  const showToast = useCallback((text, options) => {
     setMessage(text)
+    setType(options?.type === 'error' ? 'error' : 'success')
     setId(n => n + 1)
   }, [])
 
@@ -27,12 +30,12 @@ export function ToastProvider({ children }) {
   return (
     <ToastContext.Provider value={showToast}>
       {children}
-      {message ? <Toast key={id} message={message} onHide={hideToast} /> : null}
+      {message ? <Toast key={id} message={message} type={type} onHide={hideToast} /> : null}
     </ToastContext.Provider>
   )
 }
 
-export default function Toast({ message, onHide }) {
+export default function Toast({ message, type = 'success', onHide }) {
   const insets = useSafeAreaInsets()
   // progress: 0 = oculto (arriba y transparente), 1 = visible. Un solo valor para fade + deslizamiento.
   const progress = useRef(new Animated.Value(0)).current
@@ -54,7 +57,7 @@ export default function Toast({ message, onHide }) {
       pointerEvents="none"
       accessibilityLiveRegion="polite"
       accessibilityRole="alert"
-      style={[styles.toast, { top: insets.top + HEADER_HEIGHT + 12, opacity: progress, transform: [{ translateY }] }]}
+      style={[styles.toast, type === 'error' && styles.error, { top: insets.top + HEADER_HEIGHT + 12, opacity: progress, transform: [{ translateY }] }]}
     >
       <Text style={styles.text}>{message}</Text>
     </Animated.View>
@@ -75,6 +78,9 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 4 },
     elevation: 4,
+  },
+  error: {
+    backgroundColor: colors.accent,
   },
   text: {
     fontFamily: fonts.semibold,
