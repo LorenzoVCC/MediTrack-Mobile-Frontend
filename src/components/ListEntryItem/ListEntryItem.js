@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated'
 
 // Solo se animan las primeras tarjetas (las que se ven al entrar); el resto aparece directo
@@ -9,7 +10,8 @@ export const ENTRANCE_TOTAL_MS = STAGGER_MS * (MAX_ANIMATED_ITEMS - 1) + ITEM_MS
 
 // Envoltorio de una tarjeta de lista: fade + subida corta (tipo FadeInDown), escalonado según index.
 // progress es el shared value de useListEntrance; el cálculo corre en el hilo de UI.
-export default function ListEntryItem({ index, progress, children }) {
+// Memoizado: con index, progress y children iguales no se vuelve a renderizar.
+function ListEntryItem({ index, progress, children }) {
   const style = useAnimatedStyle(() => {
     if (index >= MAX_ANIMATED_ITEMS) return { opacity: 1, transform: [{ translateY: 0 }] }
     const start = (index * STAGGER_MS) / ENTRANCE_TOTAL_MS
@@ -21,3 +23,5 @@ export default function ListEntryItem({ index, progress, children }) {
 
   return <Animated.View style={style}>{children}</Animated.View>
 }
+
+export default memo(ListEntryItem)

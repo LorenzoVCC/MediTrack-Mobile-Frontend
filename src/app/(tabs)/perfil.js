@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native'
+import { useEffect, useRef, useState } from 'react'
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native'
 import { router } from 'expo-router'
 import Screen from '@/components/Screen/Screen'
 import ScreenTitle from '@/components/ScreenTitle/ScreenTitle'
@@ -7,54 +7,110 @@ import InfoBlock from '@/components/InfoBlock/InfoBlock'
 import FormField from '@/components/FormField/FormField'
 import BottomBar from '@/components/BottomBar/BottomBar'
 import Button from '@/components/Button/Button'
+import Spinner from '@/components/Spinner/Spinner'
+import CenteredSpinner from '@/components/CenteredSpinner/CenteredSpinner'
+import ErrorState from '@/components/ErrorState/ErrorState'
+import ConfirmDialog from '@/components/ConfirmDialog/ConfirmDialog'
+import LogoutIcon from '@/components/LogoutIcon/LogoutIcon'
 import { useToast } from '@/components/Toast/Toast'
-import { MOCK_PROFILE } from '@/mocks/profile'
-import { formatShortDate, maskShortDate, parseShortDate, toDateKey } from '@/utils/dates'
+import { useAuth } from '@/context/AuthContext'
+import useApiData, { invalidateApiData } from '@/hooks/useApiData'
+import useRefreshOnFocus from '@/hooks/useRefreshOnFocus'
+import { getMyProfile, updateMyProfile } from '@/services/patientPortalService'
+import { formatShortDate, maskShortDate, parseShortDate } from '@/utils/dates'
+import { validatePersonFields } from '@/utils/validation'
+import { colors } from '@/theme'
 
-// Etapa 1: datos de relleno. Después: getMyProfile() y updateMyProfile().
-// El email se muestra pero no se edita: el back no lo permite (UpdateMyProfileDto no lo tiene).
+// Perfil del paciente: GET y PUT /api/me/profile.
+// DNI y correo se muestran pero no se editan: el back no los permite (UpdateMyProfileDto no los tiene).
+const FIELDS = ['firstName', 'lastName', 'dateOfBirth', 'phoneNumber', 'healthInsurance', 'insuranceNumber']
+
 const toForm = (profile) => ({
-  firstName: profile.firstName,
-  lastName: profile.lastName,
-  dateOfBirth: formatShortDate(profile.dateOfBirth), // "dd/mm/aaaa"
+  firstName: profile?.firstName ?? '',
+  lastName: profile?.lastName ?? '',
+  dateOfBirth: formatShortDate(profile?.dateOfBirth), // "dd/mm/aaaa"
+  phoneNumber: profile?.phoneNumber ?? '',
+  healthInsurance: profile?.healthInsurance ?? '',
+  insuranceNumber: profile?.insuranceNumber ?? '',
 })
 
-const FIELDS = ['firstName', 'lastName', 'dateOfBirth']
+const sameForm = (a, b) => FIELDS.every(f => a[f] === b[f])
 
-function validate(form) {
-  const errors = {}
-  if (!form.firstName.trim()) errors.firstName = 'Completá el nombre'
-  if (!form.lastName.trim()) errors.lastName = 'Completá el apellido'
-  const dob = parseShortDate(form.dateOfBirth)
-  if (!dob) errors.dateOfBirth = 'Ingresá una fecha válida (dd/mm/aaaa)'
-  else if (dob > toDateKey(new Date())) errors.dateOfBirth = 'La fecha no puede ser futura'
-  return errors
-}
+const logoutIcon = color => <LogoutIcon color={color} />
 
 export default function PerfilScreen() {
   const showToast = useToast()
-  const [original, setOriginal] = useState(() => toForm(MOCK_PROFILE))
-  const [form, setForm] = useState(original)
+  const { signOut } = useAuth()
+  const { data: profile, setData: setProfile, error, initialLoading, refreshIfStale, retry } = useApiData(getMyProfile)
+  useRefreshOnFocus(refreshIfStale)
 
-  const hasChanges = FIELDS.some(f => form[f] !== original[f])
-  const errors = validate(form)
+  const original = profile ? toForm(profile) : null
+  const [form, setForm] = useState(() => toForm(null))
+  const [submitting, setSubmitting] = useState(false)
+  const [logoutVisible, setLogoutVisible] = useState(false)
+
+  // Cuando llegan datos nuevos del back (primera carga o refresco), se cargan en el formulario
+  // solo si el usuario no tiene cambios sin guardar
+  const lastOriginal = useRef(null)
+  useEffect(() => {
+    if (!profile) return
+    const next = toForm(profile)
+    // Se lee la ref ANTES: el updater corre más tarde, cuando lastOriginal ya apunta a `next`
+    const previous = lastOriginal.current
+    // Los datos recibidos no cambiaron: no hace falta tocar el formulario (evita un render)
+    if (previous && sameForm(next, previous)) return
+    setForm(prev => (!previous || sameForm(prev, previous) ? next : prev))
+    lastOriginal.current = next
+  }, [profile])
+
+  const hasChanges = original ? !sameForm(form, original) : false
+  const errors = validatePersonFields(form)
   const isValid = Object.keys(errors).length === 0
 
   const setField = (field) => (value) => setForm(prev => ({ ...prev, [field]: value }))
 
   const handleCancel = () => {
-    setForm(original)
+    if (original) setForm(original)
     router.navigate('/turnos')
   }
 
-  // Etapa 1: guardado simulado. Los valores guardados pasan a ser los nuevos originales.
-  const handleSave = () => {
-    const saved = { ...form, firstName: form.firstName.trim(), lastName: form.lastName.trim() }
-    setOriginal(saved)
-    setForm(saved)
-    showToast('Datos guardados')
-    router.navigate('/turnos')
+  const handleSave = async () => {
+    if (!hasChanges || !isValid || submitting) return
+    setSubmitting(true)
+    const dto = {
+      firstName: form.firstName.trim(),
+      lastName: form.lastName.trim(),
+      dateOfBirth: parseShortDate(form.dateOfBirth), // "yyyy-MM-dd"
+      phoneNumber: form.phoneNumber.trim(),
+      healthInsurance: form.healthInsurance.trim(),
+      insuranceNumber: form.insuranceNumber.trim(),
+    }
+    try {
+      const updated = await updateMyProfile(dto)
+      const nextProfile = updated ?? { ...profile, ...dto }
+      // Los valores guardados pasan a ser los nuevos originales
+      lastOriginal.current = toForm(nextProfile)
+      setForm(toForm(nextProfile))
+      setProfile(nextProfile)
+      invalidateApiData()
+      showToast('Datos guardados')
+      router.navigate('/turnos')
+    } catch (e) {
+      showToast(e?.message || 'No se pudieron guardar los datos', { type: 'error' })
+    } finally {
+      setSubmitting(false)
+    }
   }
+
+  if (initialLoading || error) {
+    return (
+      <Screen>
+        {initialLoading ? <CenteredSpinner /> : <ErrorState message={error.message} onRetry={retry} />}
+      </Screen>
+    )
+  }
+
+  const editable = !submitting
 
   return (
     <Screen>
@@ -75,6 +131,7 @@ export default function PerfilScreen() {
               autoCapitalize="words"
               autoComplete="given-name"
               returnKeyType="next"
+              editable={editable}
             />
             <FormField
               label="Apellido"
@@ -84,6 +141,7 @@ export default function PerfilScreen() {
               autoCapitalize="words"
               autoComplete="family-name"
               returnKeyType="next"
+              editable={editable}
             />
             <FormField
               label="Fecha de nacimiento"
@@ -93,21 +151,78 @@ export default function PerfilScreen() {
               placeholder="dd/mm/aaaa"
               keyboardType="number-pad"
               maxLength={10}
+              editable={editable}
             />
+            <FormField label="DNI" value={profile?.dni} readOnly />
             <FormField
-              label="Email"
-              value={MOCK_PROFILE.email}
-              readOnly
-              hint="El email no se puede modificar"
+              label="Teléfono"
+              value={form.phoneNumber}
+              onChangeText={setField('phoneNumber')}
+              error={errors.phoneNumber}
+              keyboardType="phone-pad"
+              autoComplete="tel"
+              editable={editable}
             />
           </InfoBlock>
+
+          <InfoBlock title="Cobertura">
+            <FormField
+              label="Obra social"
+              value={form.healthInsurance}
+              onChangeText={setField('healthInsurance')}
+              autoCapitalize="words"
+              editable={editable}
+            />
+            <FormField
+              label="Número de afiliado"
+              value={form.insuranceNumber}
+              onChangeText={setField('insuranceNumber')}
+              autoCapitalize="none"
+              editable={editable}
+            />
+          </InfoBlock>
+
+          <InfoBlock title="Cuenta">
+            <FormField label="Correo" value={profile?.email} readOnly hint="El correo no se puede modificar" />
+          </InfoBlock>
+
+          <View style={styles.logout}>
+            <Button
+              label="Cerrar sesión"
+              icon={logoutIcon}
+              disabled={submitting}
+              onPress={() => setLogoutVisible(true)}
+            />
+          </View>
         </ScrollView>
 
-        <BottomBar>
-          <Button label="Cancelar" variant="secondary" onPress={handleCancel} />
-          <Button label="Guardar" disabled={!hasChanges || !isValid} onPress={handleSave} />
-        </BottomBar>
+        {submitting ? (
+          <View style={styles.sending}>
+            <Spinner size={56} />
+          </View>
+        ) : (
+          <BottomBar>
+            <Button label="Cancelar" variant="secondary" onPress={handleCancel} />
+            <Button label="Guardar" disabled={!hasChanges || !isValid} onPress={handleSave} />
+          </BottomBar>
+        )}
       </KeyboardAvoidingView>
+
+      <ConfirmDialog
+        visible={logoutVisible}
+        title="¿Desea cerrar sesión?"
+        message="Vas a tener que volver a ingresar con tu correo y clave"
+        leftLabel="Cancelar"
+        leftVariant="secondary"
+        onLeft={() => setLogoutVisible(false)}
+        rightLabel="Cerrar sesión"
+        onRight={() => {
+          setLogoutVisible(false)
+          signOut()
+        }}
+        // Tocar afuera o "atrás" cierra el diálogo sin cerrar sesión
+        onDismiss={() => setLogoutVisible(false)}
+      />
     </Screen>
   )
 }
@@ -119,5 +234,17 @@ const styles = StyleSheet.create({
   content: {
     padding: 16,
     gap: 16,
+  },
+  logout: {
+    flexDirection: 'row',
+    marginTop: 8,
+  },
+  sending: {
+    height: 72,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
 })
