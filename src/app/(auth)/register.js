@@ -132,8 +132,8 @@ export default function RegisterScreen() {
           </View>
 
           <FieldGroup title="Datos personales">
-            <FormField label="Nombre" {...field('firstName')} autoCapitalize="words" autoComplete="given-name" />
-            <FormField label="Apellido" {...field('lastName')} autoCapitalize="words" autoComplete="family-name" />
+            <FormField label="Nombre" {...field('firstName')} placeholder="Tu nombre" autoCapitalize="words" autoComplete="given-name" />
+            <FormField label="Apellido" {...field('lastName')} placeholder="Tu apellido" autoCapitalize="words" autoComplete="family-name" />
             <FormField
               label="Fecha de nacimiento"
               {...field('dateOfBirth', { transform: maskShortDate })}
@@ -144,15 +144,16 @@ export default function RegisterScreen() {
             <FormField
               label="DNI"
               {...field('dni', { transform: text => onlyDigits(text).slice(0, 10) })}
+              placeholder="Sin puntos"
               keyboardType="number-pad"
               maxLength={10}
             />
-            <FormField label="Teléfono" {...field('phoneNumber')} keyboardType="phone-pad" autoComplete="tel" />
+            <FormField label="Teléfono" {...field('phoneNumber')} placeholder="Ej: 3511234567" keyboardType="phone-pad" autoComplete="tel" />
           </FieldGroup>
 
           <FieldGroup title="Cobertura (opcional)">
-            <FormField label="Obra social" {...field('healthInsurance')} autoCapitalize="words" />
-            <FormField label="Número de afiliado" {...field('insuranceNumber')} autoCapitalize="none" />
+            <FormField label="Obra social" {...field('healthInsurance')} placeholder="Ej: OSDE" autoCapitalize="words" />
+            <FormField label="Número de afiliado" {...field('insuranceNumber')} placeholder="Número de afiliado" autoCapitalize="none" />
           </FieldGroup>
 
           <FieldGroup title="Cuenta">
@@ -168,6 +169,7 @@ export default function RegisterScreen() {
             <FormField
               label="Clave"
               {...field('password')}
+              placeholder="Mínimo 6 caracteres"
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
@@ -177,6 +179,7 @@ export default function RegisterScreen() {
             <FormField
               label="Repetir clave"
               {...field('confirmPassword')}
+              placeholder="Repetí tu clave"
               secureTextEntry
               autoCapitalize="none"
               autoCorrect={false}
