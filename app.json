@@ -33,6 +33,14 @@
             "usesCleartextTraffic": true
           }
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "backgroundColor": "#FBF7F2",
+          "imageWidth": 200
+        }
       ]
     ],
     "scheme": "meditrack",
