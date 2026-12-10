@@ -5,7 +5,7 @@
       "distribution": "internal",
       "android": { "buildType": "apk" },
       "env": {
-        "EXPO_PUBLIC_API_URL": "http://192.168.1.225:5072",
+        "EXPO_PUBLIC_API_URL": "https://wa-meditrack-prod-brf5a5e0dhdkecfw.chilecentral-01.azurewebsites.net",
         "NPM_CONFIG_FORCE": "true"
       }
     }
